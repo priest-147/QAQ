@@ -1,18 +1,331 @@
 <!DOCTYPE html>
 <html lang="zh-CN">
 <head>
-    <meta charset="UTF-8">
-    <title>第二页</title>
-    <style>
-        body { font-family: sans-serif; text-align: center; padding: 60px; }
-        a { display: inline-block; margin-top: 20px; padding: 10px 24px;
-            background: #28a745; color: #fff; text-decoration: none; border-radius: 6px; }
-        a:hover { background: #1e7e34; }
-    </style>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>数独小游戏</title>
+<style>
+  * { box-sizing: border-box; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    background: #f5f7fa;
+    margin: 0;
+    padding: 20px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    min-height: 100vh;
+  }
+  h1 { margin: 10px 0 16px; font-size: 24px; }
+  .toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    justify-content: center;
+    margin-bottom: 14px;
+  }
+  select, button {
+    font-size: 14px;
+    padding: 8px 14px;
+    border-radius: 6px;
+    border: 1px solid #cbd5e1;
+    background: #fff;
+    cursor: pointer;
+  }
+  button:hover { background: #eef2f7; }
+  button.primary { background: #0366d6; color: #fff; border-color: #0366d6; }
+  button.primary:hover { background: #0250a3; }
+  .stats {
+    display: flex;
+    gap: 18px;
+    font-size: 14px;
+    color: #475569;
+    margin-bottom: 12px;
+  }
+  .stats span b { color: #0f172a; }
+  .board {
+    display: grid;
+    grid-template-columns: repeat(9, 1fr);
+    width: min(92vw, 450px);
+    aspect-ratio: 1 / 1;
+    border: 3px solid #0f172a;
+    background: #fff;
+  }
+  .cell {
+    width: 100%;
+    height: 100%;
+    border: 1px solid #cbd5e1;
+    font-size: clamp(16px, 4.5vw, 24px);
+    text-align: center;
+    padding: 0;
+    outline: none;
+    background: #fff;
+    color: #0366d6;
+    font-weight: 600;
+  }
+  .cell.given {
+    background: #f1f5f9;
+    color: #0f172a;
+    font-weight: 700;
+    cursor: default;
+  }
+  .cell:focus { background: #dbeafe; }
+  .cell.error { background: #fee2e2; color: #dc2626; }
+  .cell:nth-child(3n) { border-right: 3px solid #0f172a; }
+  .cell:nth-child(9n) { border-right: 1px solid #cbd5e1; }
+  .cell:nth-child(n+19):nth-child(-n+27),
+  .cell:nth-child(n+46):nth-child(-n+54) { border-bottom: 3px solid #0f172a; }
+  .msg { margin-top: 14px; font-size: 15px; min-height: 22px; }
+  .msg.ok { color: #16a34a; }
+  .msg.warn { color: #dc2626; }
+  .back { margin-top: 18px; }
+  .back a {
+    display: inline-block;
+    padding: 10px 24px;
+    background: #28a745;
+    color: #fff;
+    text-decoration: none;
+    border-radius: 6px;
+    font-size: 14px;
+  }
+  .back a:hover { background: #1e7e34; }
+</style>
 </head>
 <body>
-    <h1>这是第二页</h1>
-    <p>点击下面的按钮返回首页。</p>
-    <a href="index.html">← 返回首页</a>
+  <h1>数独小游戏</h1>
+
+  <div class="toolbar">
+    <select id="difficulty">
+      <option value="40">简单</option>
+      <option value="50" selected>中等</option>
+      <option value="58">困难</option>
+    </select>
+    <button id="newGame" class="primary">新游戏</button>
+    <button id="hint">提示</button>
+    <button id="check">检查</button>
+    <button id="reset">重置</button>
+  </div>
+
+  <div class="stats">
+    <span>时间：<b id="timer">00:00</b></span>
+    <span>错误：<b id="mistakes">0</b></span>
+  </div>
+
+  <div class="board" id="board"></div>
+
+  <div class="msg" id="msg"></div>
+
+  <div class="back"><a href="index.html">← 返回首页</a></div>
+
+<script>
+const boardEl = document.getElementById('board');
+const msgEl = document.getElementById('msg');
+const timerEl = document.getElementById('timer');
+const mistakesEl = document.getElementById('mistakes');
+const difficultyEl = document.getElementById('difficulty');
+
+let solution = [];
+let puzzle = [];
+let mistakes = 0;
+let seconds = 0;
+let timerId = null;
+let solved = false;
+
+function newGame() {
+  const holes = parseInt(difficultyEl.value, 10);
+  solution = generateSolution();
+  puzzle = makePuzzle(solution, holes);
+  mistakes = 0;
+  seconds = 0;
+  solved = false;
+  mistakesEl.textContent = '0';
+  msgEl.textContent = '';
+  msgEl.className = 'msg';
+  renderBoard();
+  startTimer();
+}
+
+function startTimer() {
+  clearInterval(timerId);
+  updateTimer();
+  timerId = setInterval(() => {
+    if (!solved) {
+      seconds++;
+      updateTimer();
+    }
+  }, 1000);
+}
+
+function updateTimer() {
+  const m = String(Math.floor(seconds / 60)).padStart(2, '0');
+  const s = String(seconds % 60).padStart(2, '0');
+  timerEl.textContent = `${m}:${s}`;
+}
+
+function renderBoard() {
+  boardEl.innerHTML = '';
+  for (let r = 0; r < 9; r++) {
+    for (let c = 0; c < 9; c++) {
+      const input = document.createElement('input');
+      input.type = 'text';
+      input.inputMode = 'numeric';
+      input.maxLength = 1;
+      input.className = 'cell';
+      input.dataset.r = r;
+      input.dataset.c = c;
+
+      if (puzzle[r][c] !== 0) {
+        input.value = puzzle[r][c];
+        input.classList.add('given');
+        input.readOnly = true;
+      } else {
+        input.addEventListener('input', handleInput);
+      }
+      boardEl.appendChild(input);
+    }
+  }
+}
+
+function handleInput(e) {
+  const input = e.target;
+  const val = input.value.replace(/[^1-9]/g, '');
+  input.value = val;
+  input.classList.remove('error');
+
+  if (!val) return;
+
+  const r = parseInt(input.dataset.r, 10);
+  const c = parseInt(input.dataset.c, 10);
+
+  if (parseInt(val, 10) !== solution[r][c]) {
+    input.classList.add('error');
+    mistakes++;
+    mistakesEl.textContent = mistakes;
+  }
+
+  checkSolved();
+}
+
+function checkSolved() {
+  const cells = boardEl.querySelectorAll('.cell');
+  for (const cell of cells) {
+    const r = parseInt(cell.dataset.r, 10);
+    const c = parseInt(cell.dataset.c, 10);
+    if (parseInt(cell.value, 10) !== solution[r][c]) return;
+  }
+  solved = true;
+  clearInterval(timerId);
+  msgEl.textContent = `恭喜完成！用时 ${timerEl.textContent}，错误 ${mistakes} 次。`;
+  msgEl.className = 'msg ok';
+}
+
+function hint() {
+  if (solved) return;
+  const empties = [];
+  const cells = boardEl.querySelectorAll('.cell');
+  cells.forEach(cell => {
+    const r = parseInt(cell.dataset.r, 10);
+    const c = parseInt(cell.dataset.c, 10);
+    if (parseInt(cell.value, 10) !== solution[r][c]) empties.push(cell);
+  });
+  if (!empties.length) return;
+  const cell = empties[Math.floor(Math.random() * empties.length)];
+  const r = parseInt(cell.dataset.r, 10);
+  const c = parseInt(cell.dataset.c, 10);
+  cell.value = solution[r][c];
+  cell.classList.remove('error');
+  checkSolved();
+}
+
+function check() {
+  let wrong = 0;
+  boardEl.querySelectorAll('.cell').forEach(cell => {
+    const r = parseInt(cell.dataset.r, 10);
+    const c = parseInt(cell.dataset.c, 10);
+    if (cell.value && parseInt(cell.value, 10) !== solution[r][c]) {
+      cell.classList.add('error');
+      wrong++;
+    }
+  });
+  if (wrong === 0 && !solved) {
+    msgEl.textContent = '目前填写的数字都正确，继续加油！';
+    msgEl.className = 'msg ok';
+  } else if (wrong > 0) {
+    msgEl.textContent = `有 ${wrong} 处填写错误，已标红。`;
+    msgEl.className = 'msg warn';
+  }
+}
+
+function reset() {
+  newGame();
+}
+
+/* ---------- 数独生成 ---------- */
+function generateSolution() {
+  const grid = Array.from({ length: 9 }, () => Array(9).fill(0));
+  fillGrid(grid);
+  return grid;
+}
+
+function fillGrid(grid) {
+  for (let r = 0; r < 9; r++) {
+    for (let c = 0; c < 9; c++) {
+      if (grid[r][c] === 0) {
+        const nums = shuffle([1,2,3,4,5,6,7,8,9]);
+        for (const n of nums) {
+          if (isValid(grid, r, c, n)) {
+            grid[r][c] = n;
+            if (fillGrid(grid)) return true;
+            grid[r][c] = 0;
+          }
+        }
+        return false;
+      }
+    }
+  }
+  return true;
+}
+
+function isValid(grid, r, c, n) {
+  for (let i = 0; i < 9; i++) {
+    if (grid[r][i] === n || grid[i][c] === n) return false;
+  }
+  const br = Math.floor(r / 3) * 3;
+  const bc = Math.floor(c / 3) * 3;
+  for (let i = br; i < br + 3; i++) {
+    for (let j = bc; j < bc + 3; j++) {
+      if (grid[i][j] === n) return false;
+    }
+  }
+  return true;
+}
+
+function makePuzzle(sol, holes) {
+  const p = sol.map(row => row.slice());
+  const positions = [];
+  for (let r = 0; r < 9; r++) for (let c = 0; c < 9; c++) positions.push([r, c]);
+  shuffle(positions);
+  for (let i = 0; i < holes && i < positions.length; i++) {
+    const [r, c] = positions[i];
+    p[r][c] = 0;
+  }
+  return p;
+}
+
+function shuffle(arr) {
+  for (let i = arr.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [arr[i], arr[j]] = [arr[j], arr[i]];
+  }
+  return arr;
+}
+
+document.getElementById('newGame').addEventListener('click', newGame);
+document.getElementById('hint').addEventListener('click', hint);
+document.getElementById('check').addEventListener('click', check);
+document.getElementById('reset').addEventListener('click', reset);
+
+newGame();
+</script>
 </body>
 </html>
